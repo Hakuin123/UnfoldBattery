@@ -187,12 +187,13 @@ class UnfoldBatteryModule : XposedModule() {
             val boolParamIndices = paramTypes.indices.filter {
                 paramTypes[it] == java.lang.Boolean.TYPE || paramTypes[it] == java.lang.Boolean::class.java
             }
-            val intParamIndices = paramTypes.indices.filter {
-                paramTypes[it] == Integer.TYPE || paramTypes[it] == Integer::class.java
-            }
             // 目标固件经 R8 优化后，qsInteractor 走 (MutableStateFlow, Flow, int mask) 合成构造，
-            // 不含 boolean 与 DefaultConstructorMarker，因此需同时兼容带 int 掩码的构造函数。
-            if (flowParamIndex < 0 || (boolParamIndices.isEmpty() && intParamIndices.isEmpty())) {
+            // 不含 boolean 与 DefaultConstructorMarker，且 Kotlin 默认参数掩码位于末尾 int 形参。
+            val trailingMaskIndex = paramTypes.lastIndex.takeIf {
+                it > flowParamIndex &&
+                        (paramTypes[it] == Integer.TYPE || paramTypes[it] == Integer::class.java)
+            }
+            if (flowParamIndex < 0 || (boolParamIndices.isEmpty() && trailingMaskIndex == null)) {
                 return@forEachIndexed
             }
 
@@ -221,11 +222,13 @@ class UnfoldBatteryModule : XposedModule() {
                         }
 
                         boolParamIndices.isNotEmpty() -> {
-                            ctx.sharedFlow != null && ctx.sharedFlow === incomingFlow &&
-                                    boolParamIndices.any { args[it] == false }
+                            matchesSharedFlow && boolParamIndices.any { args[it] == false }
                         }
-                        // 无 boolean 形参但存在 int 掩码且传入了非空共享流（排除 keyguard 的 null 传参）
-                        else -> matchesSharedFlow
+                        // 无 boolean 形参时仅匹配末尾非零 int 默认参数掩码的合成构造（排除 keyguard 的 null 传参）
+                        else -> {
+                            val mask = trailingMaskIndex?.let { args[it] as? Int } ?: 0
+                            matchesSharedFlow && mask != 0
+                        }
                     }
 
                     if (!isQsInteractor) {
@@ -240,6 +243,10 @@ class UnfoldBatteryModule : XposedModule() {
                         ctx.sharedFlow = incomingFlow
                     }
                     val isolatedFlow = stateFlowFactory.invoke(null, 0)
+                    if (isolatedFlow == null) {
+                        log(Log.ERROR, TAG, "创建独立 MutableStateFlow(0) 返回空值，回退原始参数")
+                        return@intercept chain.proceed()
+                    }
                     val modifiedArgs = args.toTypedArray()
                     modifiedArgs[flowParamIndex] = isolatedFlow
                     log(Log.INFO, TAG, "已为 qsInteractor 分配独立的 forceShowStyle 状态流(0)")
