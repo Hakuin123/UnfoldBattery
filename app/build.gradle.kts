@@ -12,13 +12,12 @@ android {
         applicationId = "dev.hk256.unfoldbattery"
         minSdk = 35
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     buildTypes {
         release {
-            // 关闭 R8 时未使用的依赖会原样进包（曾导致 12MB 的 APK 里 10MB 是 dex），
             // 入口类由 src/main/keepRules 中的规则保护
             optimization {
                 enable = true
