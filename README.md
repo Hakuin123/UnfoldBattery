@@ -1,10 +1,15 @@
 # UnfoldBattery | 还我电量百分比
 
+[![Release](https://img.shields.io/github/v/release/Hakuin123/UnfoldBattery?style=for-the-badge)](https://github.com/Hakuin123/UnfoldBattery/releases)
+[![License](https://img.shields.io/github/license/Hakuin123/UnfoldBattery?style=for-the-badge)](./LICENSE.txt)
+[![Android](https://img.shields.io/badge/Android-API%2035%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
+[![libxposed](https://img.shields.io/badge/libxposed-API%20102-blue?style=for-the-badge)](https://github.com/libxposed/api)
+
 一个轻量的 Xposed 模块，用于修复 ColorOS 16 在存在流体云时，下拉通知中心或控制中心后状态栏电量百分比被折叠的问题。
 
 ## 环境要求
 
-- 系统：ColorOS 16（Android 16，ColorOS 15 兼容性有待测试）
+- 系统：ColorOS 16
 - 框架：支持 `libxposed` API 102 的 Xposed 框架（如 LSPosed）
 - 作用域：`com.android.systemui`（模块已声明 `staticScope=true`）
 
@@ -33,6 +38,10 @@
 ```
 
 构建产物位于 `app/build/outputs/apk/release/`
+
+## 报告问题
+
+[在 GitHub 上报告问题](https://github.com/Hakuin123/UnfoldBattery/issues)
 
 ## License
 
