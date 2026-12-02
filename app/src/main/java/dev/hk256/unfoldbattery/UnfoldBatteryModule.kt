@@ -3,8 +3,6 @@ package dev.hk256.unfoldbattery
 import android.util.Log
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
-import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
-import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import java.lang.reflect.Constructor
@@ -36,6 +34,8 @@ class UnfoldBatteryModule : XposedModule() {
         private const val HOOK_ID_FORCE_SHOW_INTERACTOR_CTOR = "force_show_style_interactor_ctor"
     }
 
+    @Volatile
+    private var currentProcessName: String? = null
     private val hooksInstalled = AtomicBoolean(false)
 
     /**
@@ -54,27 +54,21 @@ class UnfoldBatteryModule : XposedModule() {
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         super.onModuleLoaded(param)
+        currentProcessName = param.processName
         log(Log.INFO, TAG, "模块已加载，进程: ${param.processName}")
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
         super.onPackageReady(param)
         if (param.packageName != TARGET_PACKAGE) return
+        val processName = currentProcessName
+        if (processName != null && processName != TARGET_PACKAGE) {
+            log(Log.DEBUG, TAG, "跳过非主进程: $processName")
+            return
+        }
         if (!hooksInstalled.compareAndSet(false, true)) return
 
         installHooks(param.classLoader)
-    }
-
-    override fun onHotReloading(param: HotReloadingParam): Boolean {
-        return true
-    }
-
-    override fun onHotReloaded(param: HotReloadedParam) {
-        log(
-            Log.INFO,
-            TAG,
-            "模块热重载完成（若 BatteryViewModel 单例已创建，需重启 SystemUI 使构造期解耦生效）"
-        )
     }
 
     private fun installHooks(classLoader: ClassLoader) {
