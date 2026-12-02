@@ -9,6 +9,7 @@ import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import java.lang.reflect.Constructor
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 解决 ColorOS 16 在存在桌面流体云时，下拉通知/控制中心状态栏电量百分比被折叠的问题。
@@ -51,6 +52,8 @@ class UnfoldBatteryModule : XposedModule() {
         var isolatedFlow: Any? = null
     }
 
+    // 用活动构造计数在非构造路径短路，避免 ThreadLocal.get() 在 ThreadLocalMap 中写入 null 槽位
+    private val activeVmConstructions = AtomicInteger(0)
     private val constructionContext = ThreadLocal<BatteryVmConstructionContext>()
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
@@ -166,6 +169,7 @@ class UnfoldBatteryModule : XposedModule() {
                     val ctx = constructionContext.get()
                         ?: BatteryVmConstructionContext().also { constructionContext.set(it) }
                     ctx.depth++
+                    activeVmConstructions.incrementAndGet()
                     try {
                         chain.proceed()
                     } finally {
@@ -173,6 +177,7 @@ class UnfoldBatteryModule : XposedModule() {
                         if (ctx.depth <= 0) {
                             constructionContext.remove()
                         }
+                        activeVmConstructions.decrementAndGet()
                     }
                 }
             installedHandles += handle
@@ -219,6 +224,9 @@ class UnfoldBatteryModule : XposedModule() {
                 .setPriority(PRIORITY_DEFAULT)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
+                    if (activeVmConstructions.get() == 0) {
+                        return@intercept chain.proceed()
+                    }
                     val ctx = constructionContext.get() ?: return@intercept chain.proceed()
                     if (ctx.depth <= 0) {
                         return@intercept chain.proceed()
