@@ -2,6 +2,7 @@ package dev.hk256.unfoldbattery
 
 import android.util.Log
 import io.github.libxposed.api.XposedInterface.ExceptionMode
+import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -50,7 +51,7 @@ class UnfoldBatteryModule : XposedModule() {
         var isolatedFlow: Any? = null
     }
 
-    private val constructionContext = ThreadLocal.withInitial { BatteryVmConstructionContext() }
+    private val constructionContext = ThreadLocal<BatteryVmConstructionContext>()
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         super.onModuleLoaded(param)
@@ -71,7 +72,15 @@ class UnfoldBatteryModule : XposedModule() {
         installHooks(param.classLoader)
     }
 
+    private data class InteractorCtorCandidate(
+        val ctor: Constructor<*>,
+        val flowParamIndex: Int,
+        val boolParamIndices: List<Int>,
+        val trailingMaskIndex: Int?
+    )
+
     private fun installHooks(classLoader: ClassLoader) {
+        val installedHandles = mutableListOf<HookHandle>()
         try {
             val batteryVmClass = Class.forName(BATTERY_VIEW_MODEL_CLASS, false, classLoader)
             val interactorClass = resolveInteractorClass(batteryVmClass)
@@ -86,30 +95,34 @@ class UnfoldBatteryModule : XposedModule() {
                 Class.forName(DEFAULT_CTOR_MARKER_CLASS, false, classLoader)
             }.getOrNull()
 
-            val vmHookCount = hookBatteryViewModelConstructors(batteryVmClass, defaultCtorMarker)
-            val interactorHookCount = hookInteractorConstructors(
+            val vmConstructors =
+                filterPrimaryConstructors(batteryVmClass.declaredConstructors, defaultCtorMarker)
+            val interactorCandidates = findInteractorCandidates(
                 interactorClass = interactorClass,
                 mutableStateFlowClass = mutableStateFlowClass,
-                stateFlowFactory = stateFlowFactory,
                 defaultCtorMarker = defaultCtorMarker
             )
 
-            if (vmHookCount == 0 || interactorHookCount == 0) {
+            if (vmConstructors.isEmpty() || interactorCandidates.isEmpty()) {
                 log(
                     Log.ERROR,
                     TAG,
-                    "未能挂载有效 Hook (BatteryViewModel=$vmHookCount, ${interactorClass.simpleName}=$interactorHookCount)"
+                    "未能匹配有效构造函数，跳过 Hook (BatteryViewModel=${vmConstructors.size}, ${interactorClass.simpleName}=${interactorCandidates.size})"
                 )
                 return
             }
 
+            hookBatteryViewModelConstructors(vmConstructors, installedHandles)
+            hookInteractorConstructors(interactorCandidates, stateFlowFactory, installedHandles)
+
             log(
                 Log.INFO,
                 TAG,
-                "已成功挂载 SystemUI 电池状态流解耦 Hook (${interactorClass.name}, vmCtors=$vmHookCount, interactorCtors=$interactorHookCount)"
+                "已成功挂载 SystemUI 电池状态流解耦 Hook (${interactorClass.name}, vmCtors=${vmConstructors.size}, interactorCtors=${interactorCandidates.size})"
             )
         } catch (t: Throwable) {
-            log(Log.ERROR, TAG, "挂载电池状态流解耦 Hook 失败", t)
+            installedHandles.forEach { handle -> runCatching { handle.unhook() } }
+            log(Log.ERROR, TAG, "挂载电池状态流解耦 Hook 失败，已回滚 ${installedHandles.size} 个 Hook", t)
         }
     }
 
@@ -141,46 +154,39 @@ class UnfoldBatteryModule : XposedModule() {
     }
 
     private fun hookBatteryViewModelConstructors(
-        batteryVmClass: Class<*>,
-        defaultCtorMarker: Class<*>?
-    ): Int {
-        val constructors =
-            filterPrimaryConstructors(batteryVmClass.declaredConstructors, defaultCtorMarker)
-        var hookedCount = 0
+        constructors: List<Constructor<*>>,
+        installedHandles: MutableList<HookHandle>
+    ) {
         constructors.forEachIndexed { index, ctor ->
-            hook(ctor)
+            val handle = hook(ctor)
                 .setId("${HOOK_ID_BATTERY_VM_CTOR}_$index")
                 .setPriority(PRIORITY_DEFAULT)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
-                    val ctx = constructionContext.get()!!
+                    val ctx = constructionContext.get()
+                        ?: BatteryVmConstructionContext().also { constructionContext.set(it) }
                     ctx.depth++
                     try {
                         chain.proceed()
                     } finally {
                         ctx.depth--
                         if (ctx.depth <= 0) {
-                            ctx.depth = 0
-                            ctx.sharedFlow = null
-                            ctx.isolatedFlow = null
+                            constructionContext.remove()
                         }
                     }
                 }
-            hookedCount++
+            installedHandles += handle
         }
-        return hookedCount
     }
 
-    private fun hookInteractorConstructors(
+    private fun findInteractorCandidates(
         interactorClass: Class<*>,
         mutableStateFlowClass: Class<*>,
-        stateFlowFactory: Method,
         defaultCtorMarker: Class<*>?
-    ): Int {
+    ): List<InteractorCtorCandidate> {
         val constructors =
             filterPrimaryConstructors(interactorClass.declaredConstructors, defaultCtorMarker)
-        var hookedCount = 0
-        constructors.forEachIndexed { index, ctor ->
+        return constructors.mapNotNull { ctor ->
             val paramTypes = ctor.parameterTypes
             val flowParamIndex =
                 paramTypes.indexOfFirst { mutableStateFlowClass.isAssignableFrom(it) }
@@ -194,15 +200,26 @@ class UnfoldBatteryModule : XposedModule() {
                         (paramTypes[it] == Integer.TYPE || paramTypes[it] == Integer::class.java)
             }
             if (flowParamIndex < 0 || (boolParamIndices.isEmpty() && trailingMaskIndex == null)) {
-                return@forEachIndexed
+                null
+            } else {
+                InteractorCtorCandidate(ctor, flowParamIndex, boolParamIndices, trailingMaskIndex)
             }
+        }
+    }
 
-            hook(ctor)
+    private fun hookInteractorConstructors(
+        candidates: List<InteractorCtorCandidate>,
+        stateFlowFactory: Method,
+        installedHandles: MutableList<HookHandle>
+    ) {
+        candidates.forEachIndexed { index, candidate ->
+            val (ctor, flowParamIndex, boolParamIndices, trailingMaskIndex) = candidate
+            val handle = hook(ctor)
                 .setId("${HOOK_ID_FORCE_SHOW_INTERACTOR_CTOR}_$index")
                 .setPriority(PRIORITY_DEFAULT)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
-                    val ctx = constructionContext.get()!!
+                    val ctx = constructionContext.get() ?: return@intercept chain.proceed()
                     if (ctx.depth <= 0) {
                         return@intercept chain.proceed()
                     }
@@ -259,9 +276,8 @@ class UnfoldBatteryModule : XposedModule() {
                         ctx.isolatedFlow = prevIsolatedFlow
                     }
                 }
-            hookedCount++
+            installedHandles += handle
         }
-        return hookedCount
     }
 
     /**
