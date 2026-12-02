@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">UnfoldBattery</string>
+    <string name="module_description">修复 ColorOS 16 存在流体云时，下拉状态栏后通知/控制中心中电量百分比仍被折叠的问题\n开发者：Hakuin123@GitHub</string>
+</resources>

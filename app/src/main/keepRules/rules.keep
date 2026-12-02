@@ -1,0 +1,6 @@
+# 保留 libxposed 模块入口的无参构造函数及 java_init.list 类名映射
+-dontwarn io.github.libxposed.annotation.**
+-adaptresourcefilecontents META-INF/xposed/java_init.list
+-keep,allowoptimization,allowobfuscation public class * extends io.github.libxposed.api.XposedModule {
+    public <init>();
+}

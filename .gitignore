@@ -1,0 +1,26 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+local.properties
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+*.log
+
+# Build & Profiling Artifacts
+captures/
+.externalNativeBuild/
+.cxx/
+app/release/
+*.apk
+*.aab
+*.hprof
+output-metadata.json
+
+# Signing
+*.jks
+*.keystore
+keystore.properties
