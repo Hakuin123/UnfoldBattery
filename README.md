@@ -1,7 +1,7 @@
 # UnfoldBattery | 还我电量百分比
 
 [![Release](https://img.shields.io/github/v/release/Hakuin123/UnfoldBattery?style=for-the-badge)](https://github.com/Hakuin123/UnfoldBattery/releases)
-[![License](https://img.shields.io/github/license/Hakuin123/UnfoldBattery?style=for-the-badge)](./LICENSE.txt)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-orange.svg?style=for-the-badge)](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)
 [![Android](https://img.shields.io/badge/Android-API%2035%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
 [![libxposed](https://img.shields.io/badge/libxposed-API%20102-blue?style=for-the-badge)](https://github.com/libxposed/api)
 
