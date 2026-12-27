@@ -45,4 +45,4 @@
 
 ## License
 
-[MIT License](./LICENSE.txt)
+[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE.txt)
